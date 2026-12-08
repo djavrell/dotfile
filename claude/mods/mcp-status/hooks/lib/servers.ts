@@ -1,12 +1,5 @@
 import type { McpServer, McpStatus } from '../../types';
 
-// one `claude mcp list` server line: "<name>: <command or url> - <mark> <status words>"; a name may hold
-// colons (plugin:playwright:playwright) but never ": ", so the first ": " ends it
-const SERVER_LINE = /^(.+?): .* - (\S+)\s+(.+)$/;
-const HEALTHY_MARKS = new Set(['✔', '✓']);
-const FAILED_MARKS = new Set(['✗', '✘']);
-// a line of the CLI's own about the listing, such as the claude.ai connectors being disabled
-const WARNING_LINE = /^[⚠!]\s*(.+)$/;
 // `mcp__<server>__<tool>`
 const MCP_TOOL = /^mcp__(.+?)__(.+)$/;
 // the words a call's error carries when the server itself is down rather than the call wrong
@@ -33,33 +26,37 @@ export const serverKey = (name: string) => name.replace(/[^A-Za-z0-9_-]/g, '_');
 export const serverKeyOfTool = (toolName: string) =>
   MCP_TOOL.exec(toolName)?.[1];
 
-export function parseMcpList(listing: string): {
-  servers: ListedServer[];
-  notes: string[];
-} {
-  const servers: ListedServer[] = [];
-  const notes: string[] = [];
-  for (const line of listing.split('\n').map((text) => text.trim())) {
-    const warning = WARNING_LINE.exec(line);
-    if (warning) {
-      notes.push(warning[1] ?? line);
-      continue;
-    }
-    const server = SERVER_LINE.exec(line);
-    if (!server) continue;
-    const [, name = '', mark = '', health = ''] = server;
-    servers.push({
-      name,
-      key: serverKey(name),
-      health,
-      status: HEALTHY_MARKS.has(mark)
-        ? 'ok'
-        : FAILED_MARKS.has(mark)
-          ? 'error'
-          : 'warning',
-    });
-  }
-  return { servers, notes };
+// a server as the engine's `servers` state gives it (EngineState, copied inline: these are pure helpers)
+export type EngineServer = {
+  name: string;
+  state: 'connected' | 'pending' | 'failed' | 'needs-auth' | 'disabled';
+};
+
+const ENGINE_HEALTH: Record<
+  Exclude<EngineServer['state'], 'disabled'>,
+  { health: string; status: McpStatus }
+> = {
+  connected: { health: 'Connected', status: 'ok' },
+  pending: { health: 'Connecting', status: 'warning' },
+  failed: { health: 'Failed to connect', status: 'error' },
+  'needs-auth': { health: 'Needs authentication', status: 'warning' },
+};
+
+// the engine's servers in this mod's words; a disabled server is no part of the session
+export function listedServers(
+  engineServers: readonly EngineServer[],
+): ListedServer[] {
+  return engineServers.flatMap((server) =>
+    server.state === 'disabled'
+      ? []
+      : [
+          {
+            name: server.name,
+            key: serverKey(server.name),
+            ...ENGINE_HEALTH[server.state],
+          },
+        ],
+  );
 }
 
 // the latest word wins: a healthy check reads ok once the server was called this session, idle before;

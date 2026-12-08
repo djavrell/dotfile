@@ -1,28 +1,25 @@
 import { expect, test } from 'claude-code/testing';
 
-import { callOutcome, formatHealth, mergeHealth, parseMcpList, recordCall, serverKeyOfTool } from '../hooks/lib/servers';
+import { callOutcome, formatHealth, listedServers, mergeHealth, recordCall, serverKeyOfTool } from '../hooks/lib/servers';
+import type { EngineServer } from '../hooks/lib/servers';
 
-const LISTING = [
-  '⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY is set',
-  'Checking MCP server health…',
-  '',
-  'plugin:playwright:playwright: npx @playwright/mcp@latest - ✔ Connected',
-  'cclsp: cclsp  - ✗ Failed to connect',
-  'linear: https://mcp.linear.app/sse (SSE) - ⚠ Needs authentication',
-].join('\n');
+const ENGINE_SERVERS: EngineServer[] = [
+  { name: 'plugin:playwright:playwright', state: 'connected' },
+  { name: 'cclsp', state: 'failed' },
+  { name: 'linear', state: 'needs-auth' },
+  { name: 'fabric', state: 'disabled' },
+];
 
-test('parses servers, their marks and the warning lines', () => {
-  const { servers, notes } = parseMcpList(LISTING);
-  expect(servers).toEqual([
+test('maps the engine states, leaves disabled servers out', () => {
+  expect(listedServers(ENGINE_SERVERS)).toEqual([
     { name: 'plugin:playwright:playwright', key: 'plugin_playwright_playwright', health: 'Connected', status: 'ok' },
     { name: 'cclsp', key: 'cclsp', health: 'Failed to connect', status: 'error' },
     { name: 'linear', key: 'linear', health: 'Needs authentication', status: 'warning' },
   ]);
-  expect(notes).toEqual(['claude.ai connectors are disabled because ANTHROPIC_API_KEY is set']);
 });
 
 test('a healthy server is idle until called, ok once called', () => {
-  const listed = parseMcpList(LISTING).servers;
+  const listed = listedServers(ENGINE_SERVERS);
   const first = mergeHealth([], listed);
   expect(first[0]?.status).toBe('idle');
   const called = recordCall(first, 'plugin_playwright_playwright', { status: 'ok' });
