@@ -1,0 +1,55 @@
+# vim: ft=zsh
+# One line per local branch, newest commit first: its GitHub PR, ahead/behind origin's default branch, whether it is on origin,
+# last commit date
+
+local default_branch branch commit_date counts line pr_number pr_state pr_text pr_color sync on_origin
+local -A pr_by_branch
+
+git fetch -q --prune origin || return 1
+
+default_branch=$(git symbolic-ref -q --short refs/remotes/origin/HEAD)
+default_branch=${default_branch#origin/}
+[[ -n $default_branch ]] || default_branch=$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name) || return 1
+
+[[ -t 2 ]] && printf 'PR GitHub…' >&2
+# reviewDecision over 500 PRs costs 24 s (measured on Dolmen): ask it of open PRs only (~1 s), then every PR without it (~3 s).
+# Open ones come first and win; otherwise newest first, so the first one seen for a branch is its latest.
+for line in ${(f)"$(
+  gh pr list --state open --limit 500 --json headRefName,number,isDraft,reviewDecision --jq '.[] |
+    [.headRefName, .number, (if .isDraft then "DRAFT" else (.reviewDecision // "") end)] | @tsv'
+  gh pr list --state all --limit 500 --json headRefName,number,state --jq '.[] | select(.state != "OPEN") |
+    [.headRefName, .number, .state] | @tsv'
+)"}; do
+  branch=${line%%$'\t'*}
+  (( $+pr_by_branch[$branch] )) || pr_by_branch[$branch]=${line#*$'\t'}
+done
+[[ -t 2 ]] && printf '\r\033[K' >&2
+
+# Everything else is local refs, origin/* up to date since the fetch above.
+for branch commit_date in ${(f)"$(git for-each-ref --sort=-committerdate \
+    --format=$'%(refname:lstrip=2)\n%(committerdate:relative)' refs/heads)"}; do
+  if [[ $branch == $default_branch ]]; then
+    sync='branche par défaut'
+  else
+    # "behind ahead": left side is the default branch only.
+    counts=$(git rev-list --left-right --count "origin/$default_branch...$branch")
+    sync="↑${counts##*[[:space:]]} ↓${counts%%[[:space:]]*}"
+  fi
+  git rev-parse -q --verify "refs/remotes/origin/$branch" >/dev/null && on_origin= || on_origin='pas sur origin'
+
+  pr_number= pr_state=
+  [[ -n ${pr_by_branch[$branch]} ]] && IFS=$'\t' read -r pr_number pr_state <<<"${pr_by_branch[$branch]}"
+  case $pr_state in
+    MERGED)            pr_color='\033[35m' pr_text='mergée' ;;
+    CLOSED)            pr_color='\033[2m'  pr_text='fermée' ;;
+    DRAFT)             pr_color='\033[2m'  pr_text='brouillon' ;;
+    APPROVED)          pr_color='\033[32m' pr_text='approuvée' ;;
+    CHANGES_REQUESTED) pr_color='\033[31m' pr_text='changements demandés' ;;
+    *)                 pr_color='\033[33m' pr_text='en revue' ;;
+  esac
+  [[ -n $pr_number ]] && pr_text="#$pr_number $pr_text" || { pr_color='\033[2m' pr_text='pas de PR' }
+
+  # Pad the plain text, then color it: escape codes would break printf's widths.
+  printf '\033[1;34m%-45s\033[0m %b%-28s\033[0m %-18s \033[2m%-20s\033[0m \033[33m%s\033[0m\n' \
+    "$branch" "$pr_color" "$pr_text" "$sync" "$commit_date" "$on_origin"
+done
