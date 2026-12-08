@@ -8,7 +8,7 @@ mod. The API reference is the `plugin-authoring` skill (load it before writing a
 
 - `claude/init.zsh` builds `CLAUDE_CODE_PLUGIN_DIRS` from every folder in `claude/mods/`, so a new mod loads from the next **new shell**;
   the current session keeps the list it started with.
-- A loaded mod folder is watched: saving a file reloads the mod in the running session.
+- A loaded mod folder is watched: saving a file reloads the mod in the running session, at the end of the current turn (since 2.1.328).
 - `.claude-plugin/types/` is generated on load and gitignored; `tsconfig.json` is generated too and extends it.
 
 ## Mods and how they fit
@@ -21,7 +21,7 @@ mod. The API reference is the `plugin-authoring` skill (load it before writing a
 |                   | Branch, Context. `/context-icons` lists what the Context legend's icons stand for. Consumer only.            |
 | `git-provider`    | The checked-out branch and its pull request via `gh` (polled each minute and on a branch switch):            |
 |                   | `git-provider.branch` and `git-provider.current` states, drawn by the pane's Branch section. Draws nothing.   |
-| `mcp-status`      | The MCP servers' health: `claude mcp list` at start and on `/mcp-health`, then the session's MCP calls;     |
+| `mcp-status`      | The MCP servers' health: the engine's `servers` state and each change, then the session's MCP calls;        |
 |                   | `mcp-status.servers` and `mcp-status.notes` states, drawn by the pane's MCP section. Draws nothing.          |
 | `lsp-first`       | Refuses a shell grep on code symbols, a shell read of a source file (`cat`/`head`/`tail`/`sed -n`, toward   |
 |                   | Read), a shell edit of any project file and a leading `cd <dir> &&` prefix (no allow rule matches it),       |
@@ -68,11 +68,12 @@ Inside `session/hooks/`: `register.tsx` wires the hooks and the pane; `state/` h
   `on("<noun>.<method>", async ($) => ({ value }))`. A served hook must return `{ value }`, not the bare value. The `$` that
   `engine.create`'s `next(event)` returns cannot be captured for later calls.
 - **Rendering a tree in another mod's pane** works only by faking a render event for `$.ui.resolve`. Undocumented: do not build on it.
-- No mod API lists the session's MCP servers or their state (2.1.303): `$.mcp` only calls and connects the mod's own servers.
-  `mcp-status` runs `claude mcp list` and follows the `mcp__*` calls (`tool.call`) instead.
+- **The engine's own values** (2.1.333): `$.state.get({ plugin: 'engine', key })` reads `mode`, `rules`, `servers` (MCP: name,
+  scope, state, no error text), `plugins` and `focus`; `on('state.set', { plugin: 'engine', key: '<key>' }, ...)` hears each
+  change, matcher in literals (`mcp-status`). `$.mcp` still only calls and connects the mod's own servers.
 - `skill.prompt` never fired in a live session (2.1.291 and 2.1.292): skills are caught via `tool.call` on `Skill` and `command.run`.
-- `SessionMode` renders the footer's small labels (`focus`, `memory paused`), not the permission mode. The permission mode is only on
-  classic hook inputs (`permission_mode`); it was dropped from the pane anyway, the footer already shows it.
+- `SessionMode` renders the footer's small labels (`focus`, `memory paused`), not the permission mode. The permission mode is the
+  engine's `mode` value (above); it was dropped from the pane anyway, the footer already shows it.
 - The classic `Stop` hook's `background_tasks` did not show up in practice; the footer shows background tasks anyway.
 - **Panes**: opened from `session.start` (unasked) a pane needs ≥ 144 columns, ≥ 110 if the person opened it before. Docked,
   `scroll.bodyRows` excludes the frame's last row, which Claude Code paints itself: a background color cannot reach it.
@@ -98,7 +99,10 @@ Inside `session/hooks/`: `register.tsx` wires the hooks and the pane; `state/` h
   10x10 (or 20x10) grid: draw your own from `categories`. Branch on a row's `kind`; its `name` (`MCP server instructions`, ...) only
   for cosmetics, with a fallback for an unknown one.
 - `ui.render` on `ToolResult` redraws a call's result (the refusal text is `output` when `isErrored`); `AbovePrompt` must pass
-  (`next(e)`) while `hasSurvey`. `Box` takes `borderStyle="round"` and `overflow="hidden"`.
+  (`next(e)`) while `hasSurvey`. `Box` takes `borderStyle="round"`, `overflow="hidden"` and `overflowX="scroll"`; `Text` takes
+  `maxLines` and `wrap="clip"` (2.1.326).
+- **A pane's scrolling part** (2.1.337): `Box overflowY="scroll"`, one per pane, with no height on it or around it; it takes the rows
+  the rest leaves, so what follows it ends at the bottom (`session` Files). Terminal only: other surfaces scroll the whole tree.
 - **Tool rows** (seen live, not in the typings): Bash raises no `ToolResult`, its output is drawn inside its `ToolUse` row;
   Agent and Edit do raise one (`fold-transcript`).
 - **`UserMessage.isExpanded`** is true in ctrl+o but also for any body short enough to fit under the sender's label. An agent's
@@ -113,8 +117,10 @@ Inside `session/hooks/`: `register.tsx` wires the hooks and the pane; `state/` h
 - **The language server's new errors** come as a `diagnostics` attachment: `prompt.attachment` with `{ type: "diagnostics" }`
   rewrites what the model reads (`diagnostics`), but no render component draws it (probed live): Claude Code shows it as one line,
   ctrl+o unrolls it, and no mod can fold it.
-- A `prompt.attachment` answer seems kept per attachment for the process: after a reload the hook did not fire again on the
-  attachments it had already answered.
+- A `prompt.attachment` answer is kept per attachment (2.1.333 changelog): a reload or a resume reuses it without asking the hook
+  again, unless a new mod hooks it or `$.ui.invalidate('prompt.attachment')` is called.
+- **Timers end with the mod**: a `$.clock.every` runs in the mod's environment and stops when it unloads (hot reload, plugin turned
+  off): no `session.end` hook needed to cancel it.
 - Nerd Font glyphs vanish from Claude's own messages and from the copy of a command output Claude reads, yet render for the user:
   do not conclude a glyph is broken from that. A glyph missing from the user's font draws as a box; an unknown category drew one.
   When an icon is in doubt, ask the user to run `! nf_range <start_code> [count=32]` (`zsh/function.d/nf_range`): Font Awesome
