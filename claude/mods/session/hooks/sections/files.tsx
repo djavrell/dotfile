@@ -33,64 +33,68 @@ export function FilesSection({
   return (
     <Box flexDirection='column'>
       <Text weight='semibold'>Files</Text>
-      {changedFiles.length === 0 && <Text dimColor>None.</Text>}
-      {buildTree(changedFiles, collapsedFolders).map((row, rowIndex) => {
-        const { folderPath } = row;
-        // a click on a folder's line folds and unfolds its children; `hover` keeps the line unchanged
-        // under the pointer (see unInverted)
-        if (folderPath !== undefined) {
-          const isCollapsed = row.hiddenCount !== undefined;
-          const unInverted = (shownColor?: string) => unInvertedIn(theme, shownColor);
-          return (
-            <Box key={`folder-${folderPath}`} flexDirection='row'>
-              <Button
-                key={`fold-${folderPath}`}
-                plain
-                onPress={() => onToggleFolder(folderPath)}
-              >
-                <Text color={theme?.dimmed} hover={unInverted(theme?.dimmed)}>
-                  {row.branch}
-                </Text>
-                <Text color={theme?.ansi.yellow} hover={unInverted(theme?.ansi.yellow)}>
-                  {isCollapsed ? FOLDER_CLOSED_ICON : FOLDER_ICON}{' '}
-                </Text>
-                <Text color={theme?.ansi.blue} hover={unInverted(theme?.ansi.blue)}>
-                  {row.label}
-                </Text>
-                {isCollapsed && (
+      {/* the pane's one scrolling part: it takes the rows the other sections leave, which also keeps
+          Branch and Context at the bottom; the title and the totals stay put */}
+      <Box flexDirection='column' overflowY='scroll'>
+        {changedFiles.length === 0 && <Text dimColor>None.</Text>}
+        {buildTree(changedFiles, collapsedFolders).map((row, rowIndex) => {
+          const { folderPath } = row;
+          // a click on a folder's line folds and unfolds its children; `hover` keeps the line unchanged
+          // under the pointer (see unInverted)
+          if (folderPath !== undefined) {
+            const isCollapsed = row.hiddenCount !== undefined;
+            const unInverted = (shownColor?: string) => unInvertedIn(theme, shownColor);
+            return (
+              <Box key={`folder-${folderPath}`} flexDirection='row'>
+                <Button
+                  key={`fold-${folderPath}`}
+                  plain
+                  onPress={() => onToggleFolder(folderPath)}
+                >
                   <Text color={theme?.dimmed} hover={unInverted(theme?.dimmed)}>
-                    {' '}
-                    {row.hiddenCount}
+                    {row.branch}
                   </Text>
-                )}
-              </Button>
+                  <Text color={theme?.ansi.yellow} hover={unInverted(theme?.ansi.yellow)}>
+                    {isCollapsed ? FOLDER_CLOSED_ICON : FOLDER_ICON}{' '}
+                  </Text>
+                  <Text color={theme?.ansi.blue} hover={unInverted(theme?.ansi.blue)}>
+                    {row.label}
+                  </Text>
+                  {isCollapsed && (
+                    <Text color={theme?.dimmed} hover={unInverted(theme?.dimmed)}>
+                      {' '}
+                      {row.hiddenCount}
+                    </Text>
+                  )}
+                </Button>
+              </Box>
+            );
+          }
+          const change = row.item!;
+          const icon = fileIcon(row.label);
+          return (
+            <Box key={`file-${rowIndex}`} flexDirection='row' gap={1}>
+              <Text wrap='truncate-end'>
+                <Text dimColor>{row.branch}</Text>
+                <Text color={paint(theme, icon.color)}>{icon.glyph} </Text>
+                {row.label}
+              </Text>
+              {change.added !== null && (
+                <Text color={theme?.ansi.green}>+{change.added}</Text>
+              )}
+              {change.deleted !== null && change.deleted > 0 && (
+                <Text color={theme?.ansi.red}>-{change.deleted}</Text>
+              )}
+              {change.added === null && !change.isNew && (
+                <Text dimColor>bin</Text>
+              )}
+              <Text color={change.isNew ? theme?.ansi.green : theme?.ansi.yellow}>
+                {EDITED_MARK}
+              </Text>
             </Box>
           );
-        }
-        const change = row.item!;
-        const icon = fileIcon(row.label);
-        return (
-          <Box key={`file-${rowIndex}`} flexDirection='row' gap={1}>
-            <Text wrap='truncate-end'>
-              <Text dimColor>{row.branch}</Text>
-              <Text color={paint(theme, icon.color)}>{icon.glyph} </Text>
-              {row.label}
-            </Text>
-            {change.added !== null && (
-              <Text color={theme?.ansi.green}>+{change.added}</Text>
-            )}
-            {change.deleted !== null && change.deleted > 0 && (
-              <Text color={theme?.ansi.red}>-{change.deleted}</Text>
-            )}
-            {change.added === null && !change.isNew && (
-              <Text dimColor>bin</Text>
-            )}
-            <Text color={change.isNew ? theme?.ansi.green : theme?.ansi.yellow}>
-              {EDITED_MARK}
-            </Text>
-          </Box>
-        );
-      })}
+        })}
+      </Box>
       {changedFiles.length > 0 && (
         <Text dimColor>
           {changedFiles.length} edited · +{addedTotal} -{deletedTotal}

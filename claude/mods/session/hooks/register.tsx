@@ -219,55 +219,45 @@ export const register: Register = (on) => {
       read($, mcpServers),
       readPaneRows($),
     ]);
-    // docked, fill the pane's height so the grown top block pushes Context to the bottom
-    const minHeight =
-      event.props.placement === 'dock'
-        ? event.props.scroll.bodyRows
-        : undefined;
-
+    // no height here: the Files list scrolls (overflowY), which allows none on it or around it,
+    // and takes the rows left, so Branch and Context end at the bottom
     return (
-      <Box
-        flexDirection='column'
-        minHeight={minHeight}
-        backgroundColor={theme?.background}
-      >
-        <Box flexDirection='column' flexGrow={1}>
-          {MainAgentCard({
-            ui,
-            theme,
-            modelInfo,
-            contextInfo,
-            usage,
-            nowMs,
-            // a refused switch ({ deny }) changes nothing: ignored
-            onViewMain: () => void $.ui.view({}).catch(() => {}),
-          })}
-          {AgentsSection({
-            ui,
-            theme,
-            agentList: visibleAgents(agentList, nowMs, FINISHED_AGENT_KEEP_MS),
-            subagentCounts: childCounts(agentList),
-            nowMs,
-            bodyColumns: event.props.bodyColumns,
-            viewedAgentId: event.props.view?.agentId,
-            onViewAgent: (agentId) =>
-              void $.ui.view({ agentId }).catch(() => {}),
-          })}
-          <Text> </Text>
-          {SkillsSection({ ui, skillList })}
-          <Text> </Text>
-          {McpSection({ ui, theme, serverList })}
-          <Text> </Text>
-          {FilesSection({
-            ui,
-            theme,
-            changedFiles,
-            collapsedFolders: new Set(foldedFolders),
-            onToggleFolder: (folderPath) =>
-              void toggleFolder($, folderPath).catch(() => {}),
-          })}
-          <Text> </Text>
-        </Box>
+      <Box flexDirection='column' backgroundColor={theme?.background}>
+        {MainAgentCard({
+          ui,
+          theme,
+          modelInfo,
+          contextInfo,
+          usage,
+          nowMs,
+          // a refused switch ({ deny }) changes nothing: ignored
+          onViewMain: () => void $.ui.view({}).catch(() => {}),
+        })}
+        {AgentsSection({
+          ui,
+          theme,
+          agentList: visibleAgents(agentList, nowMs, FINISHED_AGENT_KEEP_MS),
+          subagentCounts: childCounts(agentList),
+          nowMs,
+          bodyColumns: event.props.bodyColumns,
+          viewedAgentId: event.props.view?.agentId,
+          onViewAgent: (agentId) =>
+            void $.ui.view({ agentId }).catch(() => {}),
+        })}
+        <Text> </Text>
+        {SkillsSection({ ui, skillList })}
+        <Text> </Text>
+        {McpSection({ ui, theme, serverList })}
+        <Text> </Text>
+        {FilesSection({
+          ui,
+          theme,
+          changedFiles,
+          collapsedFolders: new Set(foldedFolders),
+          onToggleFolder: (folderPath) =>
+            void toggleFolder($, folderPath).catch(() => {}),
+        })}
+        <Text> </Text>
         {BranchSection({ ui, theme, branchName, pullRequest })}
         {TrackingSection({ ui, theme, rows: paneRows })}
         {ContextSection({
